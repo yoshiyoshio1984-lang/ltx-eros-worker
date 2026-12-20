@@ -14,6 +14,8 @@ needs no change apart from the endpoint ID:
     num_inference_steps int, optional - default 25
     guidance_scale  float, optional - default 3.5 (used as KSampler cfg)
     seed            int, optional - default random
+    distilled_lora  bool, optional - default true; cond_safe blur-fix LoRA
+    distilled_lora_strength float, optional - default 1.0, clamped 0.0-1.5
   Output:
     {"video_base64": str, "width": int, "height": int, "fps": 24,
      "num_frames": int, "seed": int, "model": "TenStrip/LTX2.3-10Eros",
@@ -48,6 +50,8 @@ OUTPUT_DIR = os.path.join(COMFYUI_DIR, "output")
 
 CKPT_NAME = "10Eros_v1_fp8mixed_learned.safetensors"
 GEMMA_NAME = "gemma-3-12b-it-ablit-norms-biproj-fp8mixed.safetensors"
+LORA_NAME = "ltx-2.3-22b-distilled-lora-1.1_fro90_ceil52_condsafe.safetensors"
+DEFAULT_LORA_STRENGTH = 1.0
 MODEL_LABEL = "TenStrip/LTX2.3-10Eros"
 
 DEFAULT_WIDTH = 768
@@ -118,7 +122,9 @@ def save_input_image(b64, name):
 
 
 def build_workflow(prompt_text, negative_text, image_name,
-                   width, height, num_frames, fps, steps, cfg, seed):
+                   width, height, num_frames, fps, steps, cfg, seed,
+                   distilled_lora=True,
+                   distilled_lora_strength=DEFAULT_LORA_STRENGTH):
     wf = {}
     wf["1"] = {"class_type": "CheckpointLoaderSimple",
                "inputs": {"ckpt_name": CKPT_NAME}}
@@ -158,8 +164,16 @@ def build_workflow(prompt_text, negative_text, image_name,
     wf["13"] = {"class_type": "LTXVConcatAVLatent",
                 "inputs": {"video_latent": latent_ref,
                            "audio_latent": ["12", 0]}}
+    model_ref = ["1", 0]
+    if distilled_lora:
+        # cond_safe distilled LoRA: 10Eros v1 renders fuzzy without one;
+        # strength 1.0 is the author's guidance for rank<=72 on I2V.
+        wf["20"] = {"class_type": "LoraLoaderModelOnly",
+                    "inputs": {"model": ["1", 0], "lora_name": LORA_NAME,
+                               "strength_model": float(distilled_lora_strength)}}
+        model_ref = ["20", 0]
     wf["14"] = {"class_type": "KSampler",
-                "inputs": {"model": ["1", 0], "positive": ["6", 0],
+                "inputs": {"model": model_ref, "positive": ["6", 0],
                            "negative": ["6", 1], "latent_image": ["13", 0],
                            "seed": seed, "steps": steps, "cfg": cfg,
                            "sampler_name": "euler_ancestral",
@@ -246,6 +260,10 @@ def handler(job):
     fps = float(job_input.get("frame_rate", DEFAULT_FPS))
     steps = int(job_input.get("num_inference_steps", DEFAULT_STEPS))
     cfg = float(job_input.get("guidance_scale", DEFAULT_CFG))
+    distilled_lora = bool(job_input.get("distilled_lora", True))
+    lora_strength = float(job_input.get(
+        "distilled_lora_strength", DEFAULT_LORA_STRENGTH))
+    lora_strength = max(0.0, min(1.5, lora_strength))
     seed_in = job_input.get("seed", -1)
     if seed_in is None or int(seed_in) < 0:
         seed = random.randint(0, 2**31 - 1)
@@ -259,7 +277,9 @@ def handler(job):
             image_name = save_input_image(image_b64, f"{job_tag}_start.png")
         workflow = build_workflow(prompt, negative, image_name,
                                   width, height, num_frames, fps,
-                                  steps, cfg, seed)
+                                  steps, cfg, seed,
+                                  distilled_lora=distilled_lora,
+                                  distilled_lora_strength=lora_strength)
         video_bytes = run_workflow(workflow)
     finally:
         if image_name:
@@ -277,6 +297,8 @@ def handler(job):
         "seed": seed,
         "model": MODEL_LABEL,
         "has_audio": True,
+        "distilled_lora": distilled_lora,
+        "distilled_lora_strength": lora_strength if distilled_lora else 0.0,
         "mode": "ltx-i2v" if image_name else "ltx-t2v",
     }
 

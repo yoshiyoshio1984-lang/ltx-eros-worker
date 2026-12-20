@@ -6,7 +6,7 @@
 set -e
 
 M=/comfyui/models
-mkdir -p "$M/checkpoints" "$M/text_encoders"
+mkdir -p "$M/checkpoints" "$M/text_encoders" "$M/loras"
 
 dl() {
   # $1 = url, $2 = destination
@@ -27,5 +27,11 @@ dl "https://huggingface.co/TenStrip/LTX2.3-10Eros/resolve/main/10Eros_v1-fp8mixe
 # Uncensored (abliterated) Gemma 3 12B text encoder for LTX-2.3, FP8 mixed, ~12.8GB
 dl "https://huggingface.co/TenStrip/LTX2.3-10Eros/resolve/main/text_encoders/gemma-3-12b-it-ablit-norms-biproj-fp8mixed.safetensors" \
    "$M/text_encoders/gemma-3-12b-it-ablit-norms-biproj-fp8mixed.safetensors"
+
+# TenStrip cond_safe distilled LoRA (ceil52), ~487MB. 10Eros v1 is fuzzy
+# without a distilled LoRA; the large official rank-384 LoRA harms the
+# fine-tune, so use this small cond_safe variant at strength 1.0.
+dl "https://huggingface.co/TenStrip/LTX2.3_Distilled_Lora_1.1_Experiments/resolve/main/ltx-2.3-22b-distilled-lora-1.1_fro90_ceil52_condsafe.safetensors" \
+   "$M/loras/ltx-2.3-22b-distilled-lora-1.1_fro90_ceil52_condsafe.safetensors"
 
 echo "All models ready."
