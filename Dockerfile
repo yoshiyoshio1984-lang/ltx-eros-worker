@@ -30,6 +30,11 @@ RUN pip install --no-cache-dir -r /requirements.txt
 COPY download_models.sh /download_models.sh
 RUN chmod +x /download_models.sh && /bin/bash /download_models.sh
 
+# Blur-fix LoRA (~487MB) in its own layer after the model layer, so
+# LoRA changes never invalidate the ~42GB model layer cache.
+COPY download_lora.sh /download_lora.sh
+RUN chmod +x /download_lora.sh && /bin/bash /download_lora.sh
+
 COPY handler.py /handler.py
 
 CMD ["python", "-u", "/handler.py"]

@@ -76,6 +76,10 @@ def log(*args):
 def download_models():
     log("Downloading models (if needed) ...")
     subprocess.run(["/bin/bash", "/download_models.sh"], check=True)
+    # Blur-fix LoRA: baked in its own image layer; fetch at startup only
+    # as a fallback if it is missing (e.g. older image).
+    if os.path.exists("/download_lora.sh"):
+        subprocess.run(["/bin/bash", "/download_lora.sh"], check=False)
     log("Models ready.")
 
 
